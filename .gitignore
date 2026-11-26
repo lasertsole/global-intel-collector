@@ -11,6 +11,8 @@ reports/
 config/*.json
 config/*.env
 !config/README.md
+!config/gic_sources.json
+!config/gic_rules.json
 dist/
 .playwright/
 .local-work/

@@ -1,8 +1,10 @@
-# 潮汐 Tide Community
+# 潮汐 Tide · 全球情报版
 
-**给你的第一位 Agent，一份真正有用的工作：关注美股公司，把公开新闻与公告整理成有来源的简报。**
+**给你的第一位 Agent，一份真正有用的工作：关注美股公司，也关注全球市场正在发生的大事。**
 
-本地网页 + Python 情报工具 + 可选 Hermes Agent。中文界面、无需前端构建、基础功能零第三方 Python 依赖。与作者私人使用的潮汐系统完全独立。
+本仓库是 [Easton-Mei/tide-community](https://github.com/Easton-Mei/tide-community) 的 fork。在保留原潮汐本地网页、Python 情报工具与可选 Hermes Agent 的基础上，整合了纯脚本全球情报采集器 `gic`：12 个公开 RSS/Atom 源、关键词规则分类与影响打分、SQLite 去重、JSON/Markdown 报告。**全球采集器不调用 AI、不需要模型密钥、无第三方 Python 依赖。**
+
+中文界面、无需前端构建、基础功能零第三方 Python 依赖。与作者私人使用的潮汐系统完全独立。
 
 ![潮汐控制台](docs/images/overview.png)
 
@@ -32,6 +34,27 @@
 
 **边界明确：** 非实时行情保证；不自动交易；不接入券商；ETF 暂不按公司支持；任意网页自动生成采集器不在当前版本的交付范围；突发提醒只在程序运行、电脑醒着时工作。公司新闻源可能覆盖整家公司而非只限财务新闻。
 
+## 全球情报采集器（本 fork 新增）
+
+保留潮汐结构的同时，新增一条纯规则情报管线：
+
+```bash
+# 单独运行全球采集器
+python3 tide.py global --hours 48 --top 20
+
+# 在网页首页点「采集全球情报」，或让「采集并生成」一起采集
+python3 tide.py web
+```
+
+- **12 个公开源**：Google News（商业/世界/市场/A股/中国宏观）、Federal Reserve、ECB、SEC、MarketWatch、Investing.com、OilPrice、CoinDesk。
+- **纯规则分类**：货币政策、地缘政治、能源/大宗、财报/公司、科技/AI、加密资产、灾害/卫生、市场结构。
+- **影响打分**：关键词命中权重 + 来源权重（官方 2 / 媒体 1 / 聚合 0）+ 时效权重；输出 P0/P1/P2/P3。
+- **去重**：URL 指纹忽略 utm 参数与 hash；复用潮汐自己的 SQLite `items` 历史。
+- **报告**：`reports/gic_YYYYMMDD_HHMMSS.json` 与 `.md`，并在潮汐简报中增加「全球情报（规则高分）」小节。
+- **配置**：`config/gic_sources.json`、`config/gic_rules.json`，或在设置页调整开关、时间窗和展示条数。
+
+全球采集器与 AI 完全解耦：即使不配置模型、不安装 Hermes，也能独立运行。AI 只负责把已采集材料写得更顺读，不参与分类与打分。
+
 ## 开启 AI 与 Agent
 
 **只需 AI 报告：** 在设置里填写服务商 Base URL、模型 ID、API Key，保存后勾选「AI 整理」。默认输入框是可修改的 DeepSeek 接口示例，不包含免费额度。
@@ -47,11 +70,15 @@ Tide/
 ├── README.md              ← 先看这里
 ├── 启动潮汐.command/.bat  ← 双击启动
 ├── config/                ← 我的设置，首次启动自动生成
+│   ├── gic_sources.json   ← 全球采集器数据源
+│   └── gic_rules.json     ← 全球采集器规则与权重
 ├── reports/               ← 我的报告，首次运行生成
 ├── data/                  ← 历史、密钥、Agent 数据，自动管理
 ├── logs/                  ← 预留运行日志目录
 ├── agent/                 ← 潮汐的工作说明和技能
 ├── app/                   ← 程序本体，日常不用改
+│   └── global_intel.py    ← 潮汐与 gic 之间的适配层
+├── gic/                   ← 纯脚本全球情报采集器（无 AI）
 ├── docs/                  ← 中文教程与常见问题
 ├── examples/              ← 默认配置和明确标记的虚构示例
 ├── scripts/               ← 安装和打包工具
@@ -75,6 +102,7 @@ Tide/
 
 ```bash
 python3 tide.py web
+python3 tide.py global --hours 48 --top 20
 python3 tide.py report --demo
 python3 tide.py add-symbol AAPL
 python3 tide.py discover https://blogs.microsoft.com/feed/

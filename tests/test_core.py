@@ -17,6 +17,10 @@ class CoreTests(unittest.TestCase):
         self.patcher = patch.object(core, 'HOME', Path(self.tmp.name))
         self.patcher.start()
         core.initialize()
+        # Unit tests must stay offline; gic integration is covered in test_gic_integration.py.
+        settings = core.config('settings')
+        settings['global_intel'] = {'enabled': False, 'hours': 48, 'top': 20}
+        core.save_config('settings', settings)
 
     def tearDown(self):
         self.patcher.stop()

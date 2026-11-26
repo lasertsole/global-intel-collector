@@ -1,0 +1,76 @@
+{
+  "_comment": "Rule-based classification and scoring. NO AI/LLM. Category order matters: first match wins unless multi_label is true.",
+  "multi_label": false,
+  "categories": [
+    {
+      "id": "monetary_policy",
+      "label": "货币政策 / 利率",
+      "keywords": ["fed ", "federal reserve", "fomc", "rate cut", "rate hike", "interest rate", "powell", "ecb", "bank of england", "boj", "pboc", "liquidity", "quantitative easing", "qt ", "inflation", "cpi", "ppi", "deflation", "加息", "降息", "央行", "美联储", "通胀", "流动性", "货币"]
+    },
+    {
+      "id": "geopolitics",
+      "label": "地缘政治 / 冲突",
+      "keywords": ["war ", "invasion", "sanction", "tariff", "trade war", "military", "coup", "nato", "ukraine", "russia", "israel", "iran", "china tension", "blockade", "embargo", "战争", "制裁", "关税", "贸易战", "军事", "冲突", "地缘"]
+    },
+    {
+      "id": "energy_commodity",
+      "label": "能源 / 大宗商品",
+      "keywords": ["oil ", "opec", "crude", "natural gas", "gold ", "copper", "lithium", "commodity", "supply chain", "energy crisis", "原油", "石油", "黄金", "铜", "锂", "大宗", "能源", "供应链"]
+    },
+    {
+      "id": "earnings_corporate",
+      "label": "财报 / 公司重大事件",
+      "keywords": ["earnings", "revenue", "profit", "guidance", "ipo", "merger", "acquisition", "bankruptcy", "layoff", "ceo", "buyback", "财报", "营收", "利润", "上市", "并购", "破产", "裁员", "回购", "业绩"]
+    },
+    {
+      "id": "tech_ai",
+      "label": "科技 / AI / 半导体",
+      "keywords": ["ai ", "artificial intelligence", "chip", "semiconductor", "nvidia", "openai", "tech regulation", "antitrust", "big tech", "芯片", "半导体", "人工智能", "反垄断", "科技"]
+    },
+    {
+      "id": "crypto",
+      "label": "加密资产",
+      "keywords": ["bitcoin", "crypto", "ethereum", "stablecoin", "defi", "blockchain", "比特币", "加密", "以太坊", "稳定币"]
+    },
+    {
+      "id": "disaster_health",
+      "label": "灾害 / 公共卫生",
+      "keywords": ["earthquake", "hurricane", "flood", "pandemic", "outbreak", "virus", "cyberattack", "blackout", "地震", "台风", "洪水", "疫情", "网络攻击", "停电"]
+    },
+    {
+      "id": "market_structure",
+      "label": "市场结构 / 资金面",
+      "keywords": ["stocks", "shares", "nasdaq", "dow jones", "s&p", "bond", "yield", "dollar", "recession", "rally", "selloff", "volatility", "股市", "A股", "上证", "港股", "债券", "收益率", "美元", "衰退", "涨", "跌", "波动"]
+    }
+  ],
+  "fallback_category": "general",
+  "fallback_label": "其他 / 待分类",
+  "impact": {
+    "high": 4,
+    "medium": 2,
+    "low": 1,
+    "keywords": {
+      "high": ["crash", "collapse", "war ", "invasion", "sanction", "tariff", "recession", "bankruptcy", "rate cut", "rate hike", "pandemic", "cyberattack", "coup", "embargo", " Circuit breaker", "暴跌", "崩盘", "战争", "制裁", "关税", "衰退", "破产", "加息", "降息", "熔断", "疫情"],
+      "medium": ["earnings", "guidance", "inflation", "cpi", "fed ", "ecb", "opec", "oil ", "merger", "ipo", "layoff", "antitrust", "volatility", "财报", "通胀", "央行", "美联储", "并购", "裁员", "波动"],
+      "low": ["rally", "shares", "stocks", "crypto", "gold ", "ai ", "上涨", "下跌", "股市", "加密", "黄金"]
+    },
+    "source_tier_bonus": {
+      "official": 2,
+      "media": 1,
+      "aggregator": 0
+    }
+  },
+  "weights": {
+    "hours_decay": {
+      "within_6h": 2,
+      "within_24h": 1,
+      "older": 0
+    }
+  },
+  "severity_bands": {
+    "critical": 8,
+    "high": 6,
+    "medium": 3,
+    "low": 0
+  }
+}

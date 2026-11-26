@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HOME = Path(os.environ.get("TIDE_HOME", ROOT)).resolve()
 LOCK = threading.RLock()
-VERSION = "0.2.3"
+VERSION = "0.3.0-gic"
 
 
 def now():
@@ -90,6 +90,26 @@ def config(name):
 def save_config(name, value):
     with LOCK:
         write_json(HOME / "config" / f"{name}.json", value)
+
+
+GLOBAL_DEFAULT = {"enabled": True, "hours": 48, "top": 20}
+
+
+def global_settings():
+    """Settings for the integrated pure-script Global Intel Collector."""
+    current = (config("settings") or {}).get("global_intel") or {}
+    return {**GLOBAL_DEFAULT, **current}
+
+
+def collect_global(progress=lambda value: None):
+    """Run gic standalone and leave a latest_global.json pointer for the web UI."""
+    from . import global_intel
+    cfg = global_settings()
+    result = global_intel.collect_global(
+        home=HOME, hours=cfg["hours"], top=cfg["top"], progress=progress)
+    write_json(HOME / "data" / "latest_global.json",
+               {k: v for k, v in result.items() if k != "items"})
+    return result
 
 
 def secrets():
@@ -462,6 +482,14 @@ def rule_report(context):
         lines += [f'{i}. {item["title"]}', f'   来源：{item["source"]}｜{item["published"]}', f'   {item["url"]}', ""]
     if not context["items"]:
         lines.append("当前窗口内未获得新内容；不代表没有事件或风险。")
+    global_items = (context.get("global") or {}).get("items") or []
+    if global_items:
+        lines += ["", "## 全球情报（规则高分）", ""]
+        for item in global_items[:10]:
+            lines += [f'- **[{item["severity"].upper()}] {item["title"]}**（{item["category_label"]} · score={item["score"]}）',
+                      f'   来源：{item["source"]}｜{item.get("published") or "时间未知"}',
+                      f'   {item["url"]}', ""]
+        lines.append("全球情报由纯规则采集器生成，非 AI 判断；未命中不代表事件不存在。")
     lines += ["", "## 来源覆盖与限制", ""]
     for source in context["health"]:
         lines.append(f'- {source["name"]}：{source["status"]} · {source.get("count", 0)} 条' + (f' · {source["error"]}' if source.get("error") else ""))
@@ -682,6 +710,14 @@ def collect_sources(progress=lambda value: None):
             health.append({"name": name, "status": "ok" if batch else "empty", "count": len(batch), "undated_count": sum(not x.get("published") for x in batch)})
         except Exception as exc:
             health.append({"name": name, "status": "failed", "count": 0, "error": safe_error(exc)})
+    gic_cfg = global_settings()
+    if gic_cfg["enabled"]:
+        try:
+            result = collect_global(progress)
+            items.extend(result["items"])
+            health.extend(result["health"])
+        except Exception as exc:
+            health.append({"name": "全球情报采集器", "status": "failed", "count": 0, "error": safe_error(exc)})
     return items, health
 
 
@@ -783,7 +819,9 @@ def watch_once(progress=lambda value: None):
         for item in fresh:
             stamp = parse_time(item.get("published"))
             if stamp and cutoff <= stamp <= current + timedelta(minutes=5):
-                alerts.append({"id": item["id"], "kind": "sec" if item["source"].startswith("SEC") else "news",
+                kind = "global" if str(item.get("id", "")).startswith("gic:") else (
+                    "sec" if item["source"].startswith("SEC") else "news")
+                alerts.append({"id": item["id"], "kind": kind,
                                "title": item["title"], "url": item["url"], "source": item["source"],
                                "published": item.get("published"), "symbols": item.get("symbols", []), "summary": clean(item.get("summary", ""), 200), "at": now()})
     today = current.strftime("%Y-%m-%d")
@@ -862,6 +900,8 @@ def watch_due(state, interval, current=None):
 
 def generate(demo=False, ai=False, progress=lambda value: None):
     health, quotes, items = [], [], []
+    global_items = []
+    global_ctx = {"enabled": False, "count": 0, "items": []}
     if demo:
         fixture = read_json(ROOT / "examples" / "demo.json")
         items, quotes = fixture["items"], fixture["quotes"]
@@ -870,7 +910,9 @@ def generate(demo=False, ai=False, progress=lambda value: None):
     else:
         watchlist = config("watchlist")
         active_symbols = {c["symbol"] for c in watchlist}
+        gic_cfg = global_settings()
         items, health = collect_sources(progress)
+        global_items = [x for x in items if str(x.get("id", "")).startswith("gic:")]
         if config("settings").get("quotes", True):
             for company in watchlist:
                 progress("行情：" + company["symbol"])
@@ -879,10 +921,14 @@ def generate(demo=False, ai=False, progress=lambda value: None):
                 except Exception as exc:
                     health.append({"name": "行情 · " + company["symbol"], "status": "failed", "error": safe_error(exc)})
         new_count = ingest(items)
-        items = recent_items()
+        recent = [x for x in recent_items() if not str(x.get("id", "")).startswith("gic:")]
         # Removed companies must not keep appearing in the report window.
-        items = [x for x in items if not x["symbols"] or active_symbols.intersection(x["symbols"])]
-    context = {"created_at": now(), "demo": demo, "new_count": new_count, "items": items, "quotes": quotes, "health": health}
+        recent = [x for x in recent if not x["symbols"] or active_symbols.intersection(x["symbols"])]
+        items = global_items + recent
+        global_ctx = {"enabled": gic_cfg["enabled"], "count": len(global_items),
+                      "items": global_items[:gic_cfg["top"]]}
+    context = {"created_at": now(), "demo": demo, "new_count": new_count, "items": items,
+               "quotes": quotes, "health": health, "global": global_ctx}
     markdown, usage, warning = rule_report(context), {}, ""
     ai_done = False
     if ai:

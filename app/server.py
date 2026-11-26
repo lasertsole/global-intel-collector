@@ -144,6 +144,19 @@ def update_settings(body):
             if not isinstance(body[key], bool):
                 raise ValueError("开关必须为布尔值")
             current[key] = body[key]
+    if "global_intel" in body:
+        cfg = body["global_intel"]
+        if not isinstance(cfg, dict):
+            raise ValueError("全球情报设置格式不正确")
+        if not isinstance(cfg.get("enabled", False), bool):
+            raise ValueError("全球情报开关必须为布尔值")
+        hours = cfg.get("hours", 48)
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not 1 <= hours <= 168:
+            raise ValueError("全球情报时间窗应在 1～168 小时之间")
+        top = cfg.get("top", 20)
+        if isinstance(top, bool) or not isinstance(top, int) or not 1 <= top <= 100:
+            raise ValueError("全球情报展示条数应在 1～100 之间")
+        current["global_intel"] = {"enabled": cfg["enabled"], "hours": hours, "top": top}
     if "model" in body:
         model = body["model"]
         url = str(model.get("base_url", "")).rstrip("/")
@@ -201,7 +214,9 @@ def snapshot():
     hidden = core.secrets()
     reports = sorted((core.HOME / "reports").glob("*.json"), reverse=True)[:30]
     return {"version": core.VERSION, "settings": core.config("settings"), "watchlist": core.config("watchlist"),
-            "sources": core.config("sources"), "task": dict(TASK), "next_run": next_run(),
+            "sources": core.config("sources"), "global_intel": core.global_settings(),
+            "latest_global": core.read_json(core.HOME / "data" / "latest_global.json"),
+            "task": dict(TASK), "next_run": next_run(),
             "latest": core.read_json(core.HOME / "data" / "latest.json"),
             "reports": [{"id": p.stem} for p in reports],
             "configured": {**{k: bool(hidden.get(k)) for k in ("api_key", "feishu_webhook", "sec_user_agent")},
@@ -214,7 +229,7 @@ def snapshot():
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "TideLocal/0.2"
+    server_version = "TideGlobal/0.3"
 
     def log_message(self, fmt, *args):
         # Do not log URLs (model/webhook credentials can otherwise leak).
@@ -289,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/report":
             return start_job("生成报告", lambda progress: {"report_id": core.generate(
                 demo=bool(body.get("demo")), ai=bool(body.get("ai")), progress=progress)["id"]})
+        if path == "/api/global":
+            return start_job("全球情报", lambda progress: core.collect_global(progress))
         if path == "/api/agent":
             request = str(body.get("request", "")).strip()
             if not 1 <= len(request) <= 4000:

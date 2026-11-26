@@ -1,0 +1,113 @@
+{
+  "_comment": "RSS/Atom sources. All endpoints are public and were checked 2026-11-26; media feeds may rate-limit intermittently. Add your own by appending an object.",
+  "sources": [
+    {
+      "id": "google-business",
+      "name": "Google News · Business",
+      "url": "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-US&gl=US&ceid=US:en",
+      "region": "global",
+      "lang": "en",
+      "tier": "aggregator",
+      "enabled": true
+    },
+    {
+      "id": "google-world",
+      "name": "Google News · World",
+      "url": "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-US&gl=US&ceid=US:en",
+      "region": "global",
+      "lang": "en",
+      "tier": "aggregator",
+      "enabled": true
+    },
+    {
+      "id": "google-markets",
+      "name": "Google News · Stock market query",
+      "url": "https://news.google.com/rss/search?q=stock+market+OR+stocks+rally+OR+market+crash&hl=en-US&gl=US&ceid=US:en",
+      "region": "global",
+      "lang": "en",
+      "tier": "aggregator",
+      "enabled": true
+    },
+    {
+      "id": "google-cn-market",
+      "name": "Google News · A股/中国股市",
+      "url": "https://news.google.com/rss/search?q=%E8%82%A1%E5%B8%82+OR+%E4%B8%8A%E8%AF%81+OR+%E6%B6%A8%E5%81%9C&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+      "region": "cn",
+      "lang": "zh",
+      "tier": "aggregator",
+      "enabled": true
+    },
+    {
+      "id": "google-cn-macro",
+      "name": "Google News · 中国宏观政策",
+      "url": "https://news.google.com/rss/search?q=%E9%99%8D%E6%81%AF+OR+%E8%B4%A7%E5%B8%81%E6%94%BF%E7%AD%96+OR+GDP+OR+%E7%A8%8E%E6%94%B6&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+      "region": "cn",
+      "lang": "zh",
+      "tier": "aggregator",
+      "enabled": true
+    },
+    {
+      "id": "fed",
+      "name": "Federal Reserve · Press releases",
+      "url": "https://www.federalreserve.gov/feeds/press_all.xml",
+      "region": "us",
+      "lang": "en",
+      "tier": "official",
+      "enabled": true
+    },
+    {
+      "id": "ecb",
+      "name": "ECB · Press releases",
+      "url": "https://www.ecb.europa.eu/rss/press.html",
+      "region": "eu",
+      "lang": "en",
+      "tier": "official",
+      "enabled": true
+    },
+    {
+      "id": "sec",
+      "name": "SEC · Press releases",
+      "url": "https://www.sec.gov/news/pressreleases.rss",
+      "region": "us",
+      "lang": "en",
+      "tier": "official",
+      "enabled": true
+    },
+    {
+      "id": "marketwatch",
+      "name": "MarketWatch · Top stories",
+      "url": "https://www.marketwatch.com/rss/topstories",
+      "region": "us",
+      "lang": "en",
+      "tier": "media",
+      "enabled": true
+    },
+    {
+      "id": "investing",
+      "name": "Investing.com · News",
+      "url": "https://www.investing.com/rss/news.rss",
+      "region": "global",
+      "lang": "en",
+      "tier": "media",
+      "enabled": true
+    },
+    {
+      "id": "oilprice",
+      "name": "OilPrice · Main",
+      "url": "https://oilprice.com/rss/main",
+      "region": "global",
+      "lang": "en",
+      "tier": "media",
+      "enabled": true
+    },
+    {
+      "id": "coindesk",
+      "name": "CoinDesk · News",
+      "url": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+      "region": "global",
+      "lang": "en",
+      "tier": "media",
+      "enabled": true
+    }
+  ]
+}

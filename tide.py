@@ -7,7 +7,7 @@ from app import core
 
 
 def main():
-    parser = argparse.ArgumentParser(description="潮汐 · 美股情报助手")
+    parser = argparse.ArgumentParser(description="潮汐 · 全球情报版")
     sub = parser.add_subparsers(dest="command", required=True)
     web = sub.add_parser("web", help="打开本地控制台")
     web.add_argument("--port", type=int, default=8765)
@@ -15,6 +15,9 @@ def main():
     report = sub.add_parser("report", help="生成简报")
     report.add_argument("--demo", action="store_true")
     report.add_argument("--ai", action="store_true")
+    glob = sub.add_parser("global", help="运行纯脚本全球情报采集器")
+    glob.add_argument("--hours", type=float, default=None)
+    glob.add_argument("--top", type=int, default=None)
     add = sub.add_parser("add-symbol", help="关注一家公司")
     add.add_argument("symbol")
     source = sub.add_parser("add-source", help="验证并接入来源")
@@ -38,6 +41,18 @@ def main():
     if args.command == "report":
         result = core.generate(demo=args.demo, ai=args.ai, progress=lambda message: print(message, file=sys.stderr))
         result = {"report_id": result["id"], "path": str(core.HOME / "reports" / (result["id"] + ".md")), "warning": result["warning"]}
+    elif args.command == "global":
+        overrides = {}
+        if args.hours is not None:
+            overrides["hours"] = args.hours
+        if args.top is not None:
+            overrides["top"] = args.top
+        if overrides:
+            cfg = core.global_settings()
+            cfg.update(overrides)
+            core.save_config("settings", {**core.config("settings"), "global_intel": cfg})
+        result = core.collect_global(progress=lambda message: print(message, file=sys.stderr))
+        result = {"count": result["count"], "json": result["json"], "markdown": result["markdown"]}
     elif args.command == "add-symbol":
         result = core.add_symbol(args.symbol)
     elif args.command == "add-source":
