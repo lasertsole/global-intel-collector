@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
@@ -432,6 +433,174 @@ def collect_quote(symbol):
             "change_pct": round((price / previous - 1) * 100, 2) if previous else None,
             "quote_time": datetime.fromtimestamp(stamp, timezone.utc).isoformat(), "stale": age > 120,
             "note": label + "；公共快照，非实时行情保证"}
+
+
+# --- K 线（蜡烛图）数据 -----------------------------------------------------
+# 复用 Yahoo Finance chart 公共接口。返回的是延迟快照，不是逐笔实时行情；
+# 这里只做「看走向」的图表数据，不接券商、不做交易。
+
+KLINE_INTERVALS = ("1m", "5m", "15m", "30m", "1h", "1d")
+KLINE_RANGES = ("1d", "5d", "1mo", "3mo", "6mo", "1y")
+# 目标粒度 -> 该粒度下允许的范围（Yahoo 对分钟级历史长度有限制）。
+KLINE_RANGE_LIMIT = {
+    "1m": {"1d", "5d"},
+    "5m": {"1d", "5d", "1mo"},
+    "15m": {"1d", "5d", "1mo"},
+    "30m": {"1d", "5d", "1mo"},
+    "1h": {"1d", "5d", "1mo", "3mo", "6mo"},
+    "1d": set(KLINE_RANGES),
+}
+# 缓存有效期：越细的粒度刷新越快，避免把公共接口打爆。
+KLINE_TTL = {"1m": 30, "5m": 30, "15m": 60, "30m": 60, "1h": 300, "1d": 900}
+KLINE_MAX_POINTS = 1200      # 单次返回最多蜡烛数
+KLINE_STALE_MAX = 6 * 3600   # 上游失败时最多回退多少秒的旧缓存
+KLINE_MIN_GAP = 1.0          # 两次上游请求之间的最小间隔（秒），全局节流
+KLINE_CACHE = {}
+KLINE_LOCK = threading.RLock()
+KLINE_SYMBOL_RE = re.compile(r"[A-Z0-9^][A-Z0-9.\-=^]{0,14}")
+KLINE_LAST_REQUEST = [0.0]
+
+
+class KlineUpstreamError(RuntimeError):
+    """行情上游失败（网络、限流、接口变更）。与调用方参数错误区分开，便于返回 502。"""
+
+    def __init__(self, message, original=None):
+        super().__init__(message)
+        self.original = original
+
+
+def _kline_clock():
+    """可替换的单调时钟：测试里 patch 它就能推进缓存时间，不必真睡觉。"""
+    return time.monotonic()
+
+
+def clear_kline_cache():
+    with KLINE_LOCK:
+        KLINE_CACHE.clear()
+
+
+def _kline_arguments(symbol, interval, rng):
+    symbol = str(symbol or "").strip().upper()
+    if not KLINE_SYMBOL_RE.fullmatch(symbol):
+        raise ValueError("股票代码格式不正确，例如 AAPL、BRK-B、^GSPC")
+    interval = str(interval or "5m").strip().lower()
+    if interval not in KLINE_INTERVALS:
+        raise ValueError("时间粒度只能是 " + "、".join(KLINE_INTERVALS))
+    rng = str(rng or "1d").strip().lower()
+    if rng not in KLINE_RANGES:
+        raise ValueError("时间范围只能是 " + "、".join(KLINE_RANGES))
+    allowed = KLINE_RANGE_LIMIT[interval]
+    if rng not in allowed:
+        raise ValueError("%s 粒度下只能选择 %s 范围" % (interval, "、".join(sorted(allowed))))
+    return symbol, interval, rng
+
+
+def _kline_number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return float(value)
+
+
+def parse_kline(payload, symbol, interval, rng):
+    """把 Yahoo chart 响应解析成 OHLCV 蜡烛列表；坏数据跳过而不是整体报错。"""
+    chart = (payload or {}).get("chart") or {}
+    error = chart.get("error")
+    if error:
+        description = error.get("description") or error.get("code") or "未知错误"
+        raise ValueError("行情源返回错误：" + str(description)[:120])
+    results = chart.get("result") or []
+    if not results:
+        raise ValueError("行情源没有返回数据")
+    result = results[0] or {}
+    meta = result.get("meta") or {}
+    quote = ((result.get("indicators") or {}).get("quote") or [{}])
+    quote = quote[0] or {}
+    stamps = result.get("timestamp") or []
+
+    def column(name):
+        values = quote.get(name)
+        return values if isinstance(values, list) else []
+
+    opens, highs, lows, closes, volumes = column("open"), column("high"), column("low"), column("close"), column("volume")
+    candles, skipped = [], 0
+    for index, stamp in enumerate(stamps):
+        if not isinstance(stamp, (int, float)) or isinstance(stamp, bool) or not math.isfinite(stamp):
+            skipped += 1
+            continue
+        rows = [values[index] if index < len(values) else None for values in (opens, highs, lows, closes)]
+        if any(_kline_number(value) is None for value in rows):
+            skipped += 1
+            continue
+        open_price, high_price, low_price, close_price = (_kline_number(value) for value in rows)
+        # 不合逻辑的一根蜡烛（最高价低于最低价等）同样跳过，避免画坏图。
+        if high_price < low_price or not (low_price <= open_price <= high_price) or not (low_price <= close_price <= high_price):
+            skipped += 1
+            continue
+        volume = volumes[index] if index < len(volumes) else None
+        if isinstance(volume, bool) or not isinstance(volume, (int, float)) or not math.isfinite(volume) or volume < 0:
+            volume = 0
+        candles.append({"t": int(stamp),
+                        "time": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
+                        "open": round(open_price, 4), "high": round(high_price, 4),
+                        "low": round(low_price, 4), "close": round(close_price, 4),
+                        "volume": int(volume)})
+    candles.sort(key=lambda candle: candle["t"])
+    deduped = []
+    for candle in candles:
+        if deduped and deduped[-1]["t"] == candle["t"]:
+            deduped[-1] = candle
+        else:
+            deduped.append(candle)
+    candles = deduped[-KLINE_MAX_POINTS:]
+    if not candles:
+        raise ValueError("行情没有可用的 K 线数据（可能停牌或该时段无成交）")
+    return {"symbol": symbol, "interval": interval, "range": rng,
+            "currency": meta.get("currency") or "",
+            "exchange": meta.get("fullExchangeName") or meta.get("exchangeName") or "",
+            "timezone": meta.get("exchangeTimezoneName") or "UTC",
+            "candles": candles, "count": len(candles), "skipped": skipped,
+            "market_price": _kline_number(meta.get("regularMarketPrice")),
+            "previous_close": _kline_number(meta.get("chartPreviousClose")) or _kline_number(meta.get("previousClose")),
+            "note": "公共行情快照（Yahoo Finance chart），可能延迟数分钟；非逐笔实时行情，不构成投资建议"}
+
+
+def kline(symbol, interval="5m", rng="1d", refresh=False):
+    """取一份 K 线。带 TTL 缓存、全局最小请求间隔，上游失败时回退旧缓存。"""
+    symbol, interval, rng = _kline_arguments(symbol, interval, rng)
+    key = (symbol, interval, rng)
+    ttl = KLINE_TTL[interval]
+    with KLINE_LOCK:
+        entry = KLINE_CACHE.get(key)
+        if entry and not refresh and _kline_clock() - entry["at"] < ttl:
+            return {**entry["data"], "cache": {"hit": True, "age": round(_kline_clock() - entry["at"], 1),
+                                               "ttl": ttl, "fetched_at": entry["fetched_at"]}}
+        wait = KLINE_MIN_GAP - (_kline_clock() - KLINE_LAST_REQUEST[0])
+        if wait > 0:
+            time.sleep(min(wait, KLINE_MIN_GAP))
+        KLINE_LAST_REQUEST[0] = _kline_clock()
+    url = ("https://query1.finance.yahoo.com/v8/finance/chart/" + urllib.parse.quote(symbol) +
+           "?range=" + rng + "&interval=" + interval + "&includePrePost=false")
+    try:
+        payload = get_json(url, timeout=15)
+    except Exception as exc:  # 网络失败不能让页面崩，能拿旧图就先给旧图。
+        with KLINE_LOCK:
+            stale = KLINE_CACHE.get(key)
+        age = _kline_clock() - stale["at"] if stale else None
+        if stale and age is not None and age <= KLINE_STALE_MAX:
+            return {**stale["data"], "stale": True,
+                    "cache": {"hit": True, "age": round(age, 1), "ttl": ttl, "fetched_at": stale["fetched_at"]},
+                    "warning": "行情源暂时不可用，显示 %d 分钟前的缓存：%s" % (max(1, round(age / 60)), safe_error(exc))}
+        raise KlineUpstreamError(safe_error(exc), exc) from exc
+    data = parse_kline(payload, symbol, interval, rng)
+    fetched_at = now()
+    with KLINE_LOCK:
+        KLINE_CACHE[key] = {"at": _kline_clock(), "fetched_at": fetched_at, "data": data}
+        if len(KLINE_CACHE) > 128:  # 有界缓存，别让长跑进程一直涨
+            oldest = min(KLINE_CACHE, key=lambda item: KLINE_CACHE[item]["at"])
+            KLINE_CACHE.pop(oldest, None)
+    return {**data, "cache": {"hit": False, "age": 0, "ttl": ttl, "fetched_at": fetched_at}}
 
 
 def ingest_new(items):

@@ -268,12 +268,31 @@ class Handler(BaseHTTPRequestHandler):
                 if not report:
                     return self.respond({"error": "报告不存在"}, 404)
                 return self.respond(report)
+            if path == "/api/kline":
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                def param(name, default=""):
+                    values = query.get(name) or [default]
+                    return str(values[0]).strip()
+                # 只读接口：GET 不带 X-Tide-Token，所以这里只校验本机来源（上面已做），
+                # 不要求 token，否则页面里的 K 线永远 403。
+                try:
+                    data = core.kline(param("symbol"), param("interval", "5m") or "5m", param("range", "1d") or "1d",
+                                      refresh=param("refresh") in ("1", "true", "yes"))
+                except core.KlineUpstreamError as exc:
+                    # 上游（Yahoo）不可用：本地服务保持存活，交给页面提示。
+                    return self.respond({"error": str(exc)}, 502)
+                except ValueError as exc:
+                    return self.respond({"error": core.safe_error(exc)}, 400)
+                except Exception as exc:
+                    return self.respond({"error": core.safe_error(exc)}, 502)
+                return self.respond(data)
             if path == "/guide/":
                 return self.respond((core.ROOT / "docs" / "开始阅读.html").read_bytes(), content_type="text/html; charset=utf-8")
             if path == "/guide/guide.css":
                 return self.respond((core.ROOT / "docs" / "guide.css").read_bytes(), content_type="text/css; charset=utf-8")
             files = {"/": ("index.html", "text/html; charset=utf-8"),
                      "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+                     "/kline.js": ("kline.js", "text/javascript; charset=utf-8"),
                      "/style.css": ("style.css", "text/css; charset=utf-8")}
             if path in files:
                 filename, mime = files[path]
