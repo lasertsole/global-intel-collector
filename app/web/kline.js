@@ -86,11 +86,6 @@
     el.status.dataset.tone = tone || '';
   }
 
-  function readState() {
-    const watchlist = (window.state && window.state.watchlist) || [];
-    return watchlist;
-  }
-
   async function loadWatchlist() {
     try {
       const response = await fetch('/api/state', { headers: { 'Accept': 'application/json' } });
