@@ -80,7 +80,6 @@ Tide/
 ├── app/                   ← 程序本体，日常不用改
 │   └── global_intel.py    ← 潮汐与 gic 之间的适配层
 ├── gic/                   ← 纯脚本全球情报采集器（无 AI）
-├── desktop/               ← 可选桌面壳（Tauri 2），见「桌面应用」一节
 ├── docs/                  ← 中文教程与常见问题
 ├── examples/              ← 默认配置和明确标记的虚构示例
 ├── scripts/               ← 安装和打包工具
@@ -180,88 +179,6 @@ curl 'http://127.0.0.1:8765/api/kline?symbol=AAPL&interval=5m&range=1d'
 ### 实时性边界（重要）
 
 **这不是实时行情。** 数据来自 Yahoo Finance chart 公共接口的延迟快照，可能延迟数分钟；`includePrePost=false`，不含盘前盘后。它适合看趋势和形态，不适合做交易决策依据。本项目不接券商、不自动交易、不保证行情准确性或连续性，也不构成投资建议。休市、停牌或该时段无成交时可能返回旧数据或空数据。
-
-## 桌面应用（可选，Tauri 2）
-
-`desktop/` 是一个**可选的桌面壳**：双击图标 → 原生窗口里直接出现潮汐控制台，不需要用户自己开浏览器访问 `127.0.0.1:8765`。它不改变任何现有用法，`python3 tide.py web`、`bash start.sh`、`启动潮汐.command`、`启动潮汐.bat` 全部保持原样。
-
-### 为什么用「壳」而不是重写前端
-
-- **零重写**：后端仍然是仓库里那套 Python 3.11+ 标准库服务，协议、路由、数据目录都不动。桌面壳只负责「起服务 + 开窗口 + 退出时收尾」。
-- **零前端构建**：项目本身没有打包器、没有 `node_modules` 依赖树。Tauri 用系统 WebView（Linux WebKitGTK / macOS WKWebView / Windows WebView2）渲染已有的 HTML，不需要 Electron 那样把整个 Chromium 塞进安装包。
-- **体积与内存**：安装包和常驻内存都远小于 Electron 方案，对「本地小工具」这个定位更合适。
-- **失败可降级**：壳起不来时，用户仍然可以按原来的方式用浏览器打开，功能完全不受影响。
-
-### 壳做了什么
-
-1. **找项目根**：`TIDE_HOME`（且真的含 `tide.py`）→ 可执行文件目录逐级上溯 → 当前目录逐级上溯（有 32 级上限保护）。
-2. **选端口**：`TIDE_PORT`（空闲则用）→ `8765` → `8766..8785`；全被占用时仍试 8765，让 Python 报可读错误。
-3. **选解释器**：`TIDE_PYTHON` → `python3` → `python`（Windows 优先 `py -3`），先用 `-c "import sys"` 探活。
-4. **起服务**：`python tide.py web --port <p> --no-browser`，工作目录=项目根，注入 `PYTHONUTF8=1` / `PYTHONUNBUFFERED=1`，stdout 丢弃、stderr 保留便于排查，**不调用 webbrowser**。
-5. **等就绪**：后台线程每 200ms 探测，先 TCP 连通再发一次 `GET /api/session`（带正确 Host 头）确认 HTTP 层可用；最多等 30 秒。
-6. **开窗**：把 `label=main` 的窗口导航到 `http://127.0.0.1:<port>` 并显示。
-7. **清理**：窗口关闭 / `ExitRequested` / `Exit` 三条路径都 `kill()` + `wait()` 子进程（幂等）；Unix 上还接管 `SIGTERM`/`SIGINT` 转发给 Python，避免 `kill <桌面壳>` 留下孤儿服务。
-
-### 各平台前置依赖
-
-| 平台 | 需要 | 安装 |
-| --- | --- | --- |
-| **Linux** | `libwebkit2gtk-4.1-dev`、`libsoup-3.0-dev`、`libgtk-3-dev`、`librsvg2-dev`、`build-essential`、`pkg-config`、Rust ≥ 1.77 | Debian/Ubuntu：`sudo apt install libwebkit2gtk-4.1-dev libsoup-3.0-dev libgtk-3-dev librsvg2-dev build-essential pkg-config`；Arch：`webkit2gtk-4.1 libsoup3 gtk3 librsvg base-devel` |
-| **macOS** | Xcode Command Line Tools、Rust | `xcode-select --install` |
-| **Windows** | MSVC Build Tools（C++ 工作负载）、WebView2 Runtime（Win10 1803+ 一般自带）、Rust | 安装 Visual Studio Build Tools 时勾选「使用 C++ 的桌面开发」 |
-| 全部 | Python 3.11+（**运行期**，用于跑后端） | 壳本身不内嵌 Python |
-| 全部 | Node.js（**仅构建期**，用于 `@tauri-apps/cli`） | 项目本身仍然零前端构建 |
-
-### 构建与运行
-
-```bash
-# 1) 装 Tauri CLI（首次；只在这里用到 Node）
-cd desktop && npm install
-
-# 2) 开发模式：编译 Rust 壳并起窗口（会自动拉起 Python 服务）
-npx tauri dev
-
-# 3) 只编译 Rust，不打包安装包 —— CI / 快速验证用
-cd src-tauri && cargo build          # 产物：target/debug/tide-desktop
-
-# 4) 打安装包（Linux 产出 .deb/.rpm/.AppImage，取决于本机工具链）
-cd .. && npx tauri build
-```
-
-可选环境变量：
-
-| 变量 | 作用 |
-| --- | --- |
-| `TIDE_HOME` | 指向含 `tide.py` 的项目根目录（打包后最常用） |
-| `TIDE_PORT` | 指定端口，默认 8765，占用则自动顺延 |
-| `TIDE_PYTHON` | 指定 Python 解释器绝对路径 |
-
-### Sidecar：Python 运行时怎么随包分发
-
-**当前实现不打包 Python。** 壳在运行期按上面的顺序在系统里找一个可用的解释器。这对「开发者本机」够用，但**不适合直接发给最终用户**——对方机器上可能没有 Python 3.11+。
-
-发布给最终用户时，推荐把 Python 做成 **sidecar**（Tauri 的「随包二进制」机制）：
-
-1. 用 PyInstaller 把 `tide.py web` 打成单文件可执行程序，例如 `tide-server`（Windows 为 `tide-server.exe`）。
-2. 按 Tauri 的命名约定放到 `src-tauri/binaries/tide-server-<target-triple>`（如 `tide-server-x86_64-unknown-linux-gnu`），并在 `tauri.conf.json` 的 `bundle.externalBin` 里声明。
-3. 用 `tauri-plugin-shell` 的 `Command::new_sidecar("tide-server")` 调起，替代现在 `std::process::Command` 直接找 `python3` 的逻辑；端口探测、就绪等待、退出清理这三段逻辑可以原样复用。
-
-本仓库**不包含**这条发布流水线，以免把「最小可用」变成「带一堆构建产物」。上面的步骤是留给发布者的路线，不是已实现的功能。
-
-### 交叉编译的限制
-
-- **Tauri 的 WebView 依赖系统组件**（WebKitGTK / WKWebView / WebView2），交叉编译出来的产物不可靠，官方也不支持。
-- 因此 **macOS 的 `.app`/`.dmg` 必须在 macOS 上原生构建，Windows 的 `.msi`/`.exe` 必须在 Windows 上原生构建**。Linux 上只能产出 Linux 包。
-- 图标同理：`.ico` 与 `.icns` 不是手写能稳定产出的，需在目标平台执行 `npx tauri icon src-tauri/icons/icon.png` 派生（详见 `desktop/src-tauri/icons/README.md`）。
-- 若确实需要多平台产物，正确做法是用 CI 的矩阵构建（每个平台一个原生 runner），而不是本地交叉编译。
-
-### 当前验证状态
-
-- ✅ **Linux**（Ubuntu 系，webkit2gtk-4.1 2.52.3）：`cargo build` 编译通过。
-- ⚠️ **macOS / Windows**：未做交叉编译，也未在真机验证。请在对应平台原生执行 `npm install && npx tauri build`。
-- ⚠️ 未做代码签名、公证、自动更新、应用商店上架。
-
-更细的目录结构与实现说明见 [`desktop/README.md`](desktop/README.md)。
 
 ## 开源与隐私
 

@@ -16,8 +16,3 @@ config/*.env
 dist/
 .playwright/
 .local-work/
-
-# Tauri 桌面壳：只提交源码与 Cargo.lock
-desktop/node_modules/
-desktop/src-tauri/target/
-desktop/src-tauri/gen/

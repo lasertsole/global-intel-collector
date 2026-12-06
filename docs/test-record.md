@@ -1,6 +1,6 @@
 # 测试记录（四类 + 桌面壳冒烟）
 
-运行环境：Linux（aarch64），Python 3.13.12，Rust 1.98.0，Chromium（Playwright 1.65.3 headless）。
+运行环境：Linux（aarch64），Python 3.13.12，Chromium（Playwright 1.65.3 headless）。
 全部数字来自本机真实执行，不是推断。上游行情在冒烟/e2e 中使用本地夹具（patch `core.get_json`），
 因为本机 DNS 把 `query1.finance.yahoo.com` 解析到 `198.18.0.183`（基准测试网段），会被项目自带的
 SSRF 防护判定为内网地址——这条降级路径本身也被冒烟覆盖。
@@ -13,7 +13,6 @@ SSRF 防护判定为内网地址——这条降级路径本身也被冒烟覆盖
 | 2. 功能 | `python3 -m unittest discover -s tests -p 'test_kline.py' -v` | **Ran 32 tests — OK** |
 | 3. 回归 | `python3 -m unittest discover -s tests -v` | **Ran 91 tests — OK (skipped=1)** |
 | 4. e2e | `python3 tests/e2e_kline.py --record docs/e2e-record.md` | **8 passed / 0 failed（playwright 真浏览器）** |
-| 附加. 桌面壳 | `python3 /tmp/desk_smoke.py`（Xvfb + 真实二进制） | **2 / 2 PASS** |
 
 ## 1. 冒烟测试
 
@@ -83,53 +82,6 @@ e2e 结果：8 passed, 0 failed
 降级路径同样可运行（`--http`）：本机在未安装 Chromium 内核时曾以 `http-fallback` 模式跑到 14/14，
 记录见提交历史中的早期版本；现在 Chromium 已安装，默认走 playwright。
 
-## 5. 附加：桌面壳 Linux 构建（cargo build）
-
-```console
-$ cd desktop/src-tauri && cargo build
-   Compiling tide-desktop v0.4.0 (/home/honor/Desktop/project/global-intel-collector/desktop/src-tauri)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 14s
-$ echo $?
-0
-```
-
-增量重编（改完 main.rs 的 SIGTERM 转发 + TIDE_EXIT_AFTER_MS 钩子后）：
-
-```console
-$ cargo build
-   Compiling tide-desktop v0.4.0 (/home/honor/Desktop/project/global-intel-collector/desktop/src-tauri)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 19.20s
-$ echo $?
-0
-```
-
-产物：`desktop/src-tauri/target/debug/tide-desktop`（196 MB，debug 带符号）。
-构建期只出现过 2 个 `function_casts_as_integer` 警告（`signal()` 的 handler 转型），
-已改为 `as *const () as libc::sighandler_t` 后消除，最终为 0 警告。
-
-## 6. 附加：桌面壳启动/停止冒烟（Xvfb）
-
-编译产物 `desktop/src-tauri/target/debug/tide-desktop`，在 Xvfb 虚拟显示里真跑：
-
-```
-[1] 启动: HTTP=200 python_child=['15706']
-[1] 正常退出: app_exit=0 残留python=none -> PASS
-[2] SIGTERM: HTTP=200 python_child=['16169'] 残留python=none -> PASS
-```
-
-即：壳能拉起 Python 服务并让 `GET /` 返回 200；窗口正常退出与 `kill`（SIGTERM）两条路径都不会留下孤儿进程。
-
-### 6.1 窗口确实被创建（X11 层验证）
-
-```
-$ python3 /tmp/desk_window_check.py
-HTTP=200 窗口id=['62914563'] 可见窗口数=5 标题='潮汐 Tide · 全球情报版'
-PASS
-```
-
-即壳不只是「起了个 HTTP 服务」：X11 下确实存在标题为 `潮汐 Tide · 全球情报版` 的原生窗口（xdotool 查得），
-且该窗口运行时本地服务返回 200。
-
 ## 复现命令
 
 ```bash
@@ -137,5 +89,4 @@ python3 tests/smoke_kline.py
 python3 -m unittest discover -s tests -p 'test_kline.py' -v
 python3 -m unittest discover -s tests -v
 python3 tests/e2e_kline.py --record docs/e2e-record.md
-cd desktop/src-tauri && cargo build
 ```
