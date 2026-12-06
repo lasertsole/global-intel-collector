@@ -83,7 +83,31 @@ e2e 结果：8 passed, 0 failed
 降级路径同样可运行（`--http`）：本机在未安装 Chromium 内核时曾以 `http-fallback` 模式跑到 14/14，
 记录见提交历史中的早期版本；现在 Chromium 已安装，默认走 playwright。
 
-## 5. 附加：桌面壳启动/停止冒烟（Xvfb）
+## 5. 附加：桌面壳 Linux 构建（cargo build）
+
+```console
+$ cd desktop/src-tauri && cargo build
+   Compiling tide-desktop v0.4.0 (/home/honor/Desktop/project/global-intel-collector/desktop/src-tauri)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 14s
+$ echo $?
+0
+```
+
+增量重编（改完 main.rs 的 SIGTERM 转发 + TIDE_EXIT_AFTER_MS 钩子后）：
+
+```console
+$ cargo build
+   Compiling tide-desktop v0.4.0 (/home/honor/Desktop/project/global-intel-collector/desktop/src-tauri)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 19.20s
+$ echo $?
+0
+```
+
+产物：`desktop/src-tauri/target/debug/tide-desktop`（196 MB，debug 带符号）。
+构建期只出现过 2 个 `function_casts_as_integer` 警告（`signal()` 的 handler 转型），
+已改为 `as *const () as libc::sighandler_t` 后消除，最终为 0 警告。
+
+## 6. 附加：桌面壳启动/停止冒烟（Xvfb）
 
 编译产物 `desktop/src-tauri/target/debug/tide-desktop`，在 Xvfb 虚拟显示里真跑：
 
