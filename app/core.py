@@ -10,6 +10,7 @@ import re
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -23,10 +24,18 @@ from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-HOME = Path(os.environ.get("TIDE_HOME", ROOT)).resolve()
+FROZEN = bool(getattr(sys, "frozen", False))
+if FROZEN:
+    # PyInstaller：只读资源（app/web、docs、examples、config 模板）解包在 _MEIPASS。
+    ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    # 用户数据默认放在可执行文件旁边，整个目录拷走即「绿色版」。
+    _DEFAULT_HOME = Path(sys.executable).resolve().parent
+else:
+    ROOT = Path(__file__).resolve().parents[1]
+    _DEFAULT_HOME = ROOT
+HOME = Path(os.environ.get("TIDE_HOME", _DEFAULT_HOME)).resolve()
 LOCK = threading.RLock()
-VERSION = "0.3.0-gic"
+VERSION = "0.4.0-gic"
 
 
 def now():
@@ -566,6 +575,17 @@ def parse_kline(payload, symbol, interval, rng):
             "note": "公共行情快照（Yahoo Finance chart），可能延迟数分钟；非逐笔实时行情，不构成投资建议"}
 
 
+def kline_base():
+    """行情上游基址。默认 Yahoo；TIDE_KLINE_BASE 只允许指向本机，供打包冒烟用。"""
+    override = os.environ.get("TIDE_KLINE_BASE", "").strip().rstrip("/")
+    if not override:
+        return "https://query1.finance.yahoo.com", False
+    if not override.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]")):
+        # 不允许把上游指到任意外部地址：那会绕开 public_url 的 SSRF 防护。
+        raise ValueError("TIDE_KLINE_BASE 只能指向本机地址（测试用）")
+    return override, True
+
+
 def kline(symbol, interval="5m", rng="1d", refresh=False):
     """取一份 K 线。带 TTL 缓存、全局最小请求间隔，上游失败时回退旧缓存。"""
     symbol, interval, rng = _kline_arguments(symbol, interval, rng)
@@ -580,10 +600,12 @@ def kline(symbol, interval="5m", rng="1d", refresh=False):
         if wait > 0:
             time.sleep(min(wait, KLINE_MIN_GAP))
         KLINE_LAST_REQUEST[0] = _kline_clock()
-    url = ("https://query1.finance.yahoo.com/v8/finance/chart/" + urllib.parse.quote(symbol) +
+    base, local_upstream = kline_base()
+    url = (base + "/v8/finance/chart/" + urllib.parse.quote(symbol) +
            "?range=" + rng + "&interval=" + interval + "&includePrePost=false")
     try:
-        payload = get_json(url, timeout=15)
+        # 本机测试上游由 kline_base() 限定过，可以跳过 public_url 的内网拦截。
+        payload = get_json(url, timeout=15, public=not local_upstream)
     except Exception as exc:  # 网络失败不能让页面崩，能拿旧图就先给旧图。
         with KLINE_LOCK:
             stale = KLINE_CACHE.get(key)

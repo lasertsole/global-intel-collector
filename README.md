@@ -13,6 +13,7 @@
 第一次接触 Agent？先看 [新手教程](docs/新手教程.md)：理解采集与 AI 的分工，并获取可复制给 TRAE、CodeBuddy、Qoder 等本地 AI 工具的安装提示词。
 
 1. 安装 **Python 3.11 或更新版本**：[Python 官网](https://www.python.org/downloads/)。Hermes 安装器会单独准备 Python 3.14。
+   不想装 Python？用下面的 **自包含发行包**，解压即用。
 2. 下载 [最新发布包](https://github.com/Easton-Mei/tide-community/releases)，**解压到一个新文件夹**。
 3. macOS 双击 `启动潮汐.command`；Windows 双击 `启动潮汐.bat`；Linux 执行 `bash start.sh`。
 4. 浏览器打开 `http://127.0.0.1:8765`，点击 **体验演示简报**。演示无需联网和密钥。
@@ -20,7 +21,92 @@
 
 如果 macOS 不允许直接启动，在终端进入文件夹执行 `bash 启动潮汐.command`。Windows 安装 Python 时勾选加入 PATH。首次启动可能需要允许浏览器打开本地地址。
 
-> 下载源码就能运行基础版。发布包不含 Python、Hermes 本体或 API 额度；Hermes 是后续可选安装项。基础版并非一个完全离线的新闻服务，只有演示是离线的。
+> 下载源码就能运行基础版。源码发布包不含 Python；想要「不用装 Python」的版本，用下面的自包含发行包。Hermes 是后续可选安装项，两者都不含 API 额度。基础版并非一个完全离线的新闻服务，只有演示是离线的。
+
+## 自包含发行包（不用装 Python）
+
+给最终用户的那份：**下载 → 解压 → 双击/运行，里面已经含了 Python 运行时和全部资源**，目标机器不需要装 Python、不需要 pip、不需要联网装依赖。
+
+```bash
+# Linux / macOS
+tar -xzf Tide-0.4.0-gic-linux-x86_64.tar.gz
+cd Tide-0.4.0-gic-linux-x86_64
+./tide web            # 自动打开 http://127.0.0.1:8765
+```
+
+```bat
+:: Windows：解压后双击 启动潮汐.bat，或
+tide.exe web
+```
+
+### 产物长什么样
+
+| 文件 | 说明 |
+| --- | --- |
+| `dist/Tide-<版本>-<平台>-<架构>.tar.gz` | Linux / macOS（保留可执行权限） |
+| `dist/Tide-<版本>-<平台>-<架构>.zip` | Windows |
+| `dist/SHA256SUMS.txt` | 归档校验值，`sha256sum -c` 可用 |
+
+解压后是一个自包含目录：
+
+```
+Tide-0.4.0-gic-linux-x86_64/
+├── tide                  ← 主程序（PyInstaller bootloader）
+├── tide.sh               ← 启动脚本（Linux/macOS）
+├── 启动潮汐.bat           ← 启动脚本（Windows）
+├── README-BUNDLE.md      ← 给最终用户的说明
+└── _internal/            ← CPython 运行时 + 项目代码 + 静态资源
+    ├── libpython3.13.so.1.0
+    ├── app/web/  docs/  examples/  config/（只有公开模板）
+    └── ...
+```
+
+数据默认写在**解压目录**里（`config/` `data/` `reports/` `logs/`），整个文件夹拷走就是绿色版；
+想放别处用 `TIDE_HOME="$HOME/.tide" ./tide web`。
+
+### 怎么构建
+
+构建期需要 PyInstaller（仅构建期！运行时零依赖）：
+
+```bash
+python3 -m pip install pyinstaller
+python3 scripts/build_bundle.py            # 产出 dist/Tide-<ver>-<platform>-<arch>.{tar.gz,zip}
+python3 tests/smoke_bundle.py              # 可选：解压后在「没有 python 的环境」里冒烟
+```
+
+脚本做的事：PyInstaller `--onedir` 打包（内含 CPython）→ 只挑公开资源（`app/web`、`docs`、
+`examples`、`config` 的三个公开模板）→ 补启动脚本与 `README-BUNDLE.md` → 打归档 + 写 SHA256。
+
+> 为什么用 onedir 而不是 onefile：onefile 每次启动都要把整个运行时解压到临时目录，首屏慢
+> 1~3 秒，也更容易被杀毒软件误报。onedir 解压即用。
+
+### 三个平台
+
+| 平台 | 命令 | 产物 |
+| --- | --- | --- |
+| Linux | `python3 scripts/build_bundle.py` | `.tar.gz` |
+| macOS | `python3 scripts/build_bundle.py` | `.tar.gz`（`tide` 可执行；未做 `.app` 包） |
+| Windows | `python scripts\build_bundle.py` | `.zip`（含 `启动潮汐.bat`） |
+
+**PyInstaller 不能交叉编译**：Linux 上只能产出 Linux 包，macOS/Windows 包必须在对应系统上
+构建。仓库已提供 `.github/workflows/release-bundles.yml`，用 ubuntu/macos/windows 三个原生
+runner 各出一个包并跑冒烟，手动触发或打 `v*` tag 时运行。
+
+### 实测（本仓库当前状态）
+
+Linux aarch64、Python 3.13：产物目录 107.7 MB、归档 40.9 MB；把归档解压到全新临时目录，
+把 `PATH` 设为不存在的路径（等于「机器上没有 python」）后启动成功，首页 200、
+`GET /api/kline` 返回 48 根 OHLCV、非法参数 400、数据目录就地创建、进程无 python 后代——
+**13/13 通过**（详见 [docs/test-record.md](docs/test-record.md)）。
+
+### 边界
+
+- **未做代码签名**：macOS 首次打开需右键→打开（或 `xattr -dr com.apple.quarantine <目录>`），
+  Windows SmartScreen 需「更多信息→仍要运行」。
+- 包体较大（解压后约 100 MB）：这是把 CPython 一起带上的代价。
+- 不含自动更新；升级方式是下载新包、把 `TIDE_HOME`/数据目录指向旧数据即可。
+- 发行包只暴露 `web` 命令；`report` / `global` / `agent` 等仍用源码方式运行。
+- 行情仍是延迟公共快照，非逐笔实时。
 
 ## 能做什么
 

@@ -14,5 +14,6 @@ config/*.env
 !config/gic_sources.json
 !config/gic_rules.json
 dist/
+build/
 .playwright/
 .local-work/
